@@ -114,15 +114,29 @@ def read_rows(path, sheet=None, start_row=2):
     # Some workbooks have a notes column before the rep (rep in B), some don't
     # (rep in A). Find the layout from where "Q Number" sits and shift every column.
     names = [str(h or "").strip() for h in header]
-    off = names.index("Q Number") - COL["q_number"] if "Q Number" in names else 0
+    head_off = names.index("Q Number") - COL["q_number"] if "Q Number" in names else 0
+    if min(v + head_off for v in COL.values()) < 0:
+        head_off = 0
+    # The header row can be out of step with the data (Dec 21 2026: the rep column
+    # had no heading, so every label sat one column to the left). The data decides:
+    # the column where most rows say "Invoice" is the "kind" column.
+    counts = {}
+    for r in all_rows[1:]:
+        for i, v in enumerate(r):
+            if str(v or "").strip() == "Invoice":
+                counts[i] = counts.get(i, 0) + 1
+    off = head_off
+    if counts:
+        best = max(counts, key=counts.get)
+        if counts[best] >= 2 and abs(best - COL["kind"] - head_off) <= 1 and best - COL["kind"] >= 0:
+            off = best - COL["kind"]
     col = {k: v + off for k, v in COL.items()}
-    if min(col.values()) < 0:
-        off, col = 0, dict(COL)
+    head_col = {k: v + head_off for k, v in COL.items()}
     for key, name in EXPECTED_HEADERS.items():
-        got = header[col[key]] if len(header) > col[key] else None
+        got = header[head_col[key]] if len(header) > head_col[key] else None
         if str(got or "").strip() != name:
             raise CommissionError(
-                f"Unexpected layout: column {chr(65 + col[key])} header is {got!r}, expected {name!r}. "
+                f"Unexpected layout: column {chr(65 + head_col[key])} header is {got!r}, expected {name!r}. "
                 "Has a column been added or moved?")
 
     rows = []
