@@ -60,5 +60,17 @@
     "Anne": "PUTNAM ANN MARIE",
     "Cecil": "MACAPINLAC CECILE",
     "Cecile": "MACAPINLAC CECILE"
-  }
+  },
+  "Trevor/Greg": [
+    "BENTHAGEN TREVOR",
+    {
+      "vendor": "BRAWNER GREG",
+      "share": 0.5
+    }
+  ],
+  "Efrain Trevor": [
+    "ZARATE EFRAIN",
+    "BENTHAGEN TREVOR"
+  ],
+  "Tyler Dewey": "CLARK TYLER"
 }
