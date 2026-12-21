@@ -879,5 +879,24 @@ def api_bill_adjust_apply():
     return jsonify({"plan": bill_adjust.as_json(p), "results": results})
 
 
+@app.route("/api/bill-adjust/surcharge/<step>", methods=["POST"])
+@auth.login_required
+def api_bill_surcharge(step):
+    if step not in ("preview", "apply"):
+        return err("Unknown step.", 404)
+    body = request.get_json(force=True) or {}
+    try:
+        p = bill_adjust.plan_surcharge(body.get("vendor"), body.get("number"))
+        warning = None
+        if step == "apply":
+            if body.get("version") != p["version"]:
+                return err("The bill changed since the preview. Click Preview again and check the amounts.", 409)
+            warning = bill_adjust.apply_surcharge(p)
+    except (bill_adjust.AdjustError, qbo_client.QBOError) as e:
+        return err(e)
+    p.pop("payload")
+    return jsonify({**p, "warning": warning})
+
+
 if __name__ == "__main__":
     app.run(host="127.0.0.1", port=5050, debug=False)
