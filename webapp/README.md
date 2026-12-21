@@ -156,3 +156,10 @@ venv/bin/python bill_adjust.py ELVIAL 00125 06306 04502 04501 --total 73341.31 -
 
 The **Adjust Bills** page (`/bill-adjust`) does the same from the browser: Preview,
 then Update bills. After that, pay the bills in QuickBooks with the wire as usual.
+
+### Spread a surcharge over the items
+
+The second card on **Adjust Bills** takes one unpaid bill with a surcharge line (e.g.
+Cardinal's Energy Surcharge) and gives each item line its share: item amount / total of
+the item lines x surcharge. The surcharge line is then deleted and the bill total stays
+the same. Freight and other "Z Fees" lines are not touched. Preview changes nothing.

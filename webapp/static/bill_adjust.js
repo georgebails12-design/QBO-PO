@@ -19,8 +19,8 @@ async function call(path, body) {
   return data;
 }
 
-function setStatus(text, isError) {
-  const el = $('adjust-status');
+function setStatus(text, isError, id = 'adjust-status') {
+  const el = $(id);
   el.textContent = text;
   el.style.color = isError ? 'var(--danger, #b3432f)' : '';
 }
@@ -92,5 +92,46 @@ $('adjust-apply-btn').addEventListener('click', async () => {
   } catch (err) {
     setStatus(err.message, true);
     $('adjust-apply-btn').disabled = false;
+  }
+});
+
+// Spread a surcharge line over the bill's items.
+let surchargePlan = null;
+let surchargeBody = null;
+const surchargeStatus = (text, isError) => setStatus(text, isError, 'surcharge-status');
+
+$('surcharge-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  surchargeBody = Object.fromEntries(new FormData(e.target).entries());
+  $('surcharge-result').style.display = 'none';
+  surchargeStatus('Looking up the bill...');
+  try {
+    const p = await call('/api/bill-adjust/surcharge/preview', surchargeBody);
+    surchargePlan = p;
+    const sum = (key) => money(p.rows.reduce((t, r) => t + r[key], 0));
+    $('surcharge-body').innerHTML = p.rows.map((r) => `<tr><td>${escapeHtml(r.item)}</td>
+      <td class="amount-cell">${r.qty}</td><td class="amount-cell">${money(r.old)}</td>
+      <td class="amount-cell">${r.percent.toFixed(4)}%</td><td class="amount-cell">${money(r.share)}</td>
+      <td class="amount-cell">${money(r.new)}</td><td class="amount-cell">${r.qty ? r.unit_price : ''}</td></tr>`).join('')
+      + `<tr><td><b>Items total</b></td><td></td><td class="amount-cell"><b>${sum('old')}</b></td><td></td>
+      <td class="amount-cell"><b>${sum('share')}</b></td><td class="amount-cell"><b>${sum('new')}</b></td><td></td></tr>`;
+    $('surcharge-result').style.display = '';
+    $('surcharge-apply-btn').disabled = false;
+    surchargeStatus(`${p.vendor} bill ${p.doc} (${p.date}): bill total stays $${money(p.total)}. Check the amounts, then click Update bill.`);
+  } catch (err) {
+    surchargeStatus(err.message, true);
+  }
+});
+
+$('surcharge-apply-btn').addEventListener('click', async () => {
+  const p = surchargePlan;
+  if (!confirm(`Spread the $${money(p.surcharge)} surcharge on bill ${p.doc} and delete the surcharge line in QuickBooks?`)) return;
+  $('surcharge-apply-btn').disabled = true;
+  surchargeStatus('Updating the bill...');
+  try {
+    const res = await call('/api/bill-adjust/surcharge/apply', { ...surchargeBody, version: p.version });
+    surchargeStatus(res.warning || `Done. Bill ${res.doc} updated, total still $${money(res.total)}.`, !!res.warning);
+  } catch (err) {
+    surchargeStatus(`${err.message} Preview again before retrying.`, true);
   }
 });

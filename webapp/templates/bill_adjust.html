@@ -49,5 +49,33 @@
     <tbody id="adjust-body"></tbody>
   </table>
 </div>
+
+<div class="card">
+  <div class="card-title-row">
+    <h2>Spread Surcharge Over Items</h2>
+  </div>
+  <p class="hint">For glass bills with an Energy Surcharge line. Each item gets its share of the surcharge
+    (its amount / total of the items x surcharge) and the surcharge line is deleted. The bill total stays the
+    same. Freight and other fee lines are left alone. <b>Preview</b> changes nothing.</p>
+  <form id="surcharge-form" class="field-row">
+    <label class="field">Vendor
+      <input type="text" name="vendor" value="Cardinal IG Co." required>
+    </label>
+    <label class="field">Bill number
+      <input type="text" name="number" placeholder="55482338" required>
+    </label>
+    <div class="field small"><button type="submit" class="btn-primary">Preview</button></div>
+  </form>
+  <p class="status-line" id="surcharge-status"></p>
+  <div id="surcharge-result" style="display:none;">
+    <table class="grid">
+      <thead><tr><th>Item</th><th class="amount-cell">Qty</th><th class="amount-cell">Now</th>
+        <th class="amount-cell">Share</th><th class="amount-cell">Surcharge</th><th class="amount-cell">New</th>
+        <th class="amount-cell">New unit price</th></tr></thead>
+      <tbody id="surcharge-body"></tbody>
+    </table>
+    <button type="button" class="btn-primary" id="surcharge-apply-btn">Update bill</button>
+  </div>
+</div>
 <script src="{{ url_for('static', filename='bill_adjust.js') }}"></script>
 {% endblock %}

@@ -289,6 +289,86 @@ def apply(p):
     return results
 
 
+# ---------------------------------------------------------------------------
+# Surcharge: fold a bill's surcharge line into its item lines
+# ---------------------------------------------------------------------------
+def _item_name(line):
+    return ((line.get("ItemBasedExpenseLineDetail") or {}).get("ItemRef") or {}).get("name") or ""
+
+
+def _is_surcharge(line):
+    return (line.get("DetailType") in EXPENSE_LINE_TYPES and dec(line.get("Amount", 0)) > 0
+            and "surcharge" in (_item_name(line) + " " + (line.get("Description") or "")).lower())
+
+
+def _takes_surcharge(line):
+    """Real items only: not freight (an account line), and not the other "Z Fees" items."""
+    return (line.get("DetailType") == "ItemBasedExpenseLineDetail" and dec(line.get("Amount", 0)) > 0
+            and not _is_surcharge(line) and not _item_name(line).lower().startswith("z fees"))
+
+
+def spread_surcharge(bill):
+    """(new lines, one row per item line, surcharge). Each item line gets
+    surcharge x (its amount / total of the item lines); the surcharge line is
+    dropped, so the bill total stays the same."""
+    doc = bill.get("DocNumber")
+    lines = [dict(ln) for ln in bill.get("Line", [])]
+    fees = [ln for ln in lines if _is_surcharge(ln)]
+    items = [ln for ln in lines if _takes_surcharge(ln)]
+    if not fees:
+        raise AdjustError(f"Bill {doc} has no surcharge line (it may already be spread).")
+    if any(ln.get("LinkedTxn") for ln in fees):
+        raise AdjustError(f"The surcharge line on bill {doc} is linked to a PO; change it in QuickBooks.")
+    if not items:
+        raise AdjustError(f"Bill {doc} has no item lines to put the surcharge on.")
+    surcharge = sum(cents(ln["Amount"]) for ln in fees)
+    old = [cents(ln["Amount"]) for ln in items]
+    base = sum(old)
+    rows = []
+    for ln, before, share in zip(items, old, allocate(old, surcharge)):
+        after = before + share
+        detail = dict(ln["ItemBasedExpenseLineDetail"])
+        qty = dec(detail.get("Qty") or 0)
+        if qty:
+            detail["UnitPrice"] = float((after / qty).quantize(Decimal("0.0000001"), rounding=ROUND_HALF_UP))
+        ln["Amount"] = float(after)
+        ln["ItemBasedExpenseLineDetail"] = detail
+        rows.append({"item": _item_name(ln), "qty": float(qty), "old": float(before),
+                     "percent": float(before / base * 100), "share": float(share), "new": float(after),
+                     "unit_price": detail.get("UnitPrice")})
+    return [ln for ln in lines if not _is_surcharge(ln)], rows, surcharge
+
+
+def plan_surcharge(vendor_name, number):
+    """Preview for one bill. Reads QuickBooks, changes nothing."""
+    numbers = parse_numbers(number or "")
+    if len(numbers) != 1:
+        raise AdjustError("Enter one bill number.")
+    vendor = find_vendor(vendor_name)
+    bill = find_bills(vendor["Id"], numbers)[numbers[0]]
+    if cents(bill.get("Balance", 0)) != cents(bill.get("TotalAmt", 0)):
+        raise AdjustError(f"Bill {bill.get('DocNumber')} is paid or part paid, so it can't be changed here.")
+    lines, rows, surcharge = spread_surcharge(bill)
+    note = f"Surcharge {surcharge:,.2f} spread over the item lines {dt.date.today().isoformat()}"
+    memo = ((bill.get("PrivateNote") or "").strip() + "\n" + note).strip()
+    return {"vendor": vendor["DisplayName"], "doc": bill.get("DocNumber"), "date": bill.get("TxnDate"),
+            "total": float(cents(bill["TotalAmt"])), "surcharge": float(surcharge), "rows": rows,
+            "version": f"{bill['Id']}:{bill['SyncToken']}",
+            # Lines left out of a bill update are deleted by QuickBooks.
+            "payload": {"Id": bill["Id"], "SyncToken": bill["SyncToken"], "sparse": True,
+                        "VendorRef": bill["VendorRef"], "Line": lines, "PrivateNote": memo[:4000]}}
+
+
+def apply_surcharge(p):
+    """Save it. Returns a warning if QuickBooks' saved bill isn't as planned, else None."""
+    saved = qbo_client._post("bill", p["payload"]).get("Bill", {})
+    if any(_is_surcharge(ln) for ln in saved.get("Line", [])):
+        return "Saved, but the surcharge line is still on the bill. Check it in QuickBooks."
+    if cents(saved.get("TotalAmt", 0)) != cents(p["total"]):
+        return f"Saved, but QuickBooks shows a total of {cents(saved.get('TotalAmt', 0)):,.2f}. Check the bill."
+    return None
+
+
 def as_json(p):
     """The plan with Decimals turned into floats, for the web page."""
     def f(x):
